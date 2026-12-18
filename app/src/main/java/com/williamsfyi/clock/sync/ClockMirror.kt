@@ -18,6 +18,7 @@ import com.best.deskclock.provider.Alarm
 import com.best.deskclock.provider.AlarmInstance
 import com.best.deskclock.settings.PreferencesDefaultValues.ALARM_SNOOZE_DURATION_DISABLED
 import com.best.deskclock.utils.CategoryUtils
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.Calendar
 import java.util.concurrent.Executors
@@ -361,6 +362,25 @@ object ClockHooks {
     fun alarmFired(c: Context, instance: AlarmInstance) {
         val key = ClockMirror.keyFor(c, instance.mAlarmId) ?: return
         ClockMirror.markFired(c, key)
+        watchWhileRinging(c, instance.mId)
+    }
+
+    /**
+     * While an alarm rings here, ask Mailflare every 10 seconds whether it was stopped or snoozed somewhere else (the
+     * web, Chrome, the Pebble), on top of the instant wake-ups, which a phone without Firebase doesn't get.
+     */
+    private fun watchWhileRinging(c: Context, instanceId: Long) {
+        if (!ClockSession.signedIn(c)) return
+        ClockRepo.init(c)
+        ClockRepo.scope.launch {
+            val until = System.currentTimeMillis() + 60 * 60_000
+            while (System.currentTimeMillis() < until) {
+                kotlinx.coroutines.delay(10_000)
+                val inst = AlarmInstance.getInstance(c.contentResolver, instanceId)
+                if (inst == null || inst.mAlarmState != AlarmInstance.FIRED_STATE) break
+                ClockRepo.refresh()
+            }
+        }
     }
 
     @JvmStatic

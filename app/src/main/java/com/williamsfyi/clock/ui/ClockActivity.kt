@@ -363,7 +363,7 @@ fun SettingsScreen(onBack: () -> Unit, onSignIn: () -> Unit = {}) {
 
             SectionLabel("About")
             Text(
-                "Post Clock 1.0.1 is built on Clock by BlackyHawky and the Android Open Source Project's DeskClock, and is free software under the GNU General Public License v3.0. " +
+                "Post Clock 1.0.2 is built on Clock by BlackyHawky and the Android Open Source Project's DeskClock, and is free software under the GNU General Public License v3.0. " +
                     "It syncs with your own Mailflare and sends nothing anywhere else.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 28.dp),
             )

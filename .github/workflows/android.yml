@@ -32,6 +32,9 @@ jobs:
         run: |
           if [ -n "$FIREBASE_JSON" ]; then printf '%s' "$FIREBASE_JSON" > google-services.json
           else echo "::warning::POST_FIREBASE_CONFIG_JSON is not set, so this build has Firebase push off"; fi
+          if [ -f google-services.json ] && ! grep -q '"com.post.clock"' google-services.json; then
+            echo "::warning::POST_FIREBASE_CONFIG_JSON has no Android app for com.post.clock, so this build has Firebase push off. Download google-services.json again from Firebase and update the secret."
+          fi
       - name: Tests and store screenshots
         run: ./gradlew :app:testDebugUnitTest --tests "com.williamsfyi.*"
       - name: Build

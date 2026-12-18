@@ -491,6 +491,9 @@ public final class AlarmStateManager extends BroadcastReceiver {
         // Calculate the new snooze alarm time
         newAlarmTime.add(Calendar.MINUTE, snoozeMinutes);
 
+        // Post Clock: the ringing notification goes at once (from the watch too), whatever the service does next.
+        AlarmNotifications.clearFiringNotification(context);
+
         // Update alarm state and new alarm time in db.
         SimpleDateFormat logFormat = new SimpleDateFormat("MM/dd/yyyy HH:mm:ss", Locale.US);
         LogUtils.i("Setting snoozed state to instance " + instance.mId + " for " + logFormat.format(newAlarmTime.getTime()));
@@ -683,6 +686,10 @@ public final class AlarmStateManager extends BroadcastReceiver {
      * @param prefs    the {@link SharedPreferences} containing the user settings
      * @param instance to set state to
      */
+    private static boolean wasFiringOrSnoozed(@NonNull AlarmInstance instance) {
+        return instance.mAlarmState == AlarmInstance.FIRED_STATE || instance.mAlarmState == AlarmInstance.MISSED_STATE;
+    }
+
     public static void deleteInstanceAndUpdateParent(@NonNull Context context, @NonNull SharedPreferences prefs,
                                                      @NonNull AlarmInstance instance, boolean showToast) {
 
@@ -703,6 +710,9 @@ public final class AlarmStateManager extends BroadcastReceiver {
 
         // Remove all other timers and notifications associated to it
         unregisterInstance(context, prefs, instance);
+        if (wasFiringOrSnoozed(instance)) {
+            AlarmNotifications.clearFiringNotification(context);
+        }
 
         final ContentResolver contentResolver = context.getContentResolver();
         Alarm alarm = Alarm.getAlarm(contentResolver, instance.mAlarmId);

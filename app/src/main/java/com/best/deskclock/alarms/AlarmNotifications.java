@@ -92,6 +92,11 @@ public final class AlarmNotifications {
      */
     private static final int ALARM_FIRING_NOTIFICATION_ID = Integer.MAX_VALUE - 7;
 
+    /** Post Clock: takes the ringing alarm's notification away (on the phone, and so on the watch). */
+    public static void clearFiringNotification(@NonNull Context context) {
+        NotificationManagerCompat.from(context).cancel(ALARM_FIRING_NOTIFICATION_ID);
+    }
+
     private static boolean isGroupSummary(@NonNull Notification notification) {
         return (notification.flags & Notification.FLAG_GROUP_SUMMARY) == Notification.FLAG_GROUP_SUMMARY;
     }
@@ -453,14 +458,15 @@ public final class AlarmNotifications {
         PendingIntent contentIntent = PendingIntent.getActivity(context, ALARM_FIRING_NOTIFICATION_ID,
             viewAlarmIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        // Setup up dismiss action
+        // Setup up dismiss action. Post Clock: a broadcast straight to AlarmStateManager, like Snooze, so Stop works when
+        // pressed on a watch (the Pebble) with the phone locked: Android won't open an activity for another app's press.
         Intent dismissIntent = AlarmStateManager.createStateChangeIntent(
             context, instance, AlarmStateManager.ALARM_DISMISS_TAG, AlarmInstance.DISMISSED_STATE, globalIntentId);
         dismissIntent.putExtra(AlarmStateManager.FROM_NOTIFICATION_EXTRA, true);
-        dismissIntent.setClass(context, AlarmActionRoutingActivity.class);
+        dismissIntent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
 
-        PendingIntent dismissPendingIntent = PendingIntent.getActivity(context,
-            ALARM_FIRING_NOTIFICATION_ID, dismissIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent dismissPendingIntent = PendingIntent.getBroadcast(context,
+            ALARM_FIRING_NOTIFICATION_ID + 1, dismissIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         // Setup delete intent (swipe on Android 14+: direct broadcast to AlarmStateManager, never blocked in the background)
         Intent deleteIntent = AlarmStateManager.createStateChangeIntent(
@@ -484,7 +490,8 @@ public final class AlarmNotifications {
             .setWhen(0)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setLocalOnly(true);
+            // Post Clock: shown on watches too (the Pebble), with Snooze and Stop.
+            .setLocalOnly(false);
 
         // Setup Snooze Action only if snooze duration has NOT been set to "None" in the settings
         // or if "Enable alarm snooze actions" is enabled in the alarm editing panel.
@@ -498,9 +505,13 @@ public final class AlarmNotifications {
                 ALARM_FIRING_NOTIFICATION_ID, snoozeIntent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
             notification.addAction(R.drawable.ic_snooze, localizedContext.getString(R.string.alarm_alert_snooze_text), snoozePendingIntent);
+            notification.extend(new NotificationCompat.WearableExtender().addAction(new NotificationCompat.Action(
+                R.drawable.ic_snooze, localizedContext.getString(R.string.alarm_alert_snooze_text), snoozePendingIntent)));
         }
 
         notification.addAction(R.drawable.ic_alarm_off, dismissActionTitle, dismissPendingIntent);
+        notification.extend(new NotificationCompat.WearableExtender().addAction(new NotificationCompat.Action(
+            R.drawable.ic_alarm_off, dismissActionTitle, dismissPendingIntent)));
 
         // Setup fullscreen intent
         Intent fullScreenIntent = createFullScreenIntent(context, instance);
