@@ -82,8 +82,7 @@ class SyncTest {
             ClockApi.base = { server.url("").toString().trimEnd('/') }
             val app = ApplicationProvider.getApplicationContext<android.content.Context>()
             ClockSession.save(app, "example.com", "chris@example.com", "session")
-            ClockRepo.init(app)
-            ClockRepo.offlineDemo = false
+            ClockRepo.resetForTests(app)
             // The phone has rev 7; the web added an alarm (rev 8) before the phone saved.
             val web = JSONObject(sample).apply {
                 getJSONObject("state").put("rev", 8).getJSONArray("alarms").put(JSONObject().put("id", "bbbbbbbbbbbbbbbbbbbbbbbb").put("h", 7).put("m", 0).put("label", "Web").put("repeat", org.json.JSONArray()).put("snooze", true).put("enabled", true))
@@ -104,6 +103,38 @@ class SyncTest {
             assertTrue((0 until 2).all { !sent.getJSONObject(it).getBoolean("enabled") }) // …and the change applied to both
             assertNotNull(ClockRepo.snapshot.value)
         } finally { server.shutdown() }
+    }
+
+    /** 1.0.0 built the phone's alarms off the main thread, which Clock's engine refuses: none ever rang. */
+    @Test fun aClockOnThisPhoneOnlyRingsThroughClocksEngine() {
+        val app = ApplicationProvider.getApplicationContext<android.content.Context>()
+        ClockSession.forget(app)
+        ClockRepo.resetForTests(app)
+        assertTrue(ClockRepo.local)
+        ClockRepo.edit(Section.ALARMS) { s -> s.copy(alarms = s.alarms + CAlarm("cccccccccccccccccccccccc", 6, 30, "Gym", listOf(1, 3, 5))) }
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val alarms = com.best.deskclock.provider.Alarm.getAlarms(app.contentResolver, null)
+        assertEquals(1, alarms.size)
+        assertEquals(6, alarms[0].hour); assertEquals(30, alarms[0].minutes); assertEquals("Gym", alarms[0].label)
+        assertTrue(alarms[0].enabled)
+        assertTrue(com.best.deskclock.provider.AlarmInstance.getInstancesByAlarmId(app.contentResolver, alarms[0].id).isNotEmpty())
+        // Turned off here: no instance left to ring.
+        ClockRepo.edit(Section.ALARMS) { s -> s.copy(alarms = s.alarms.map { it.copy(enabled = false) }) }
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(com.best.deskclock.provider.AlarmInstance.getInstancesByAlarmId(app.contentResolver, alarms[0].id).isEmpty())
+    }
+
+    @Test fun signingInKeepsWhatWasMadeOnThePhone() {
+        val cloud = ClockJson.snapshot(JSONObject(sample))!!.state
+        val phone = com.williamsfyi.clock.sync.ClockState(
+            alarms = listOf(CAlarm("dddddddddddddddddddddddd", 7, 0, "Phone"), cloud.alarms[0].copy(id = "eeeeeeeeeeeeeeeeeeeeeeee")),
+            cities = listOf(com.williamsfyi.clock.sync.CCity("x", "Asia/Tokyo", "Tokyo")),
+        )
+        val (merged, parts) = ClockRepo.merge(cloud, phone)!!
+        assertEquals(listOf("aaaaaaaaaaaaaaaaaaaaaaaa", "dddddddddddddddddddddddd"), merged.alarms.map { it.id }) // the same Gym alarm isn't doubled
+        assertEquals(listOf("London", "Tokyo"), merged.cities.map { it.name })
+        assertEquals(listOf(Section.ALARMS, Section.CITIES), parts)
+        assertEquals(null, ClockRepo.merge(cloud, cloud))
     }
 
     @Test fun alarmsLookTheSameEverywhere() {

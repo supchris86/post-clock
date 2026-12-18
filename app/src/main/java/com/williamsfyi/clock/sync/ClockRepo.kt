@@ -23,6 +23,9 @@ import java.security.SecureRandom
  * part that changed, with the revision it was based on. If another device saved first (409) the newest clock is taken
  * and the same change applied to it again, so nothing is lost. Offline, edits and Stop/Snooze wait and go out when the
  * phone is back online (ClockWorker).
+ *
+ * Without a Mailflare sign-in Post Clock is a clock on this phone alone: the same screens and the same alarm engine,
+ * with the clock kept only here. Signing in later adds it to Mailflare's clock.
  */
 object ClockRepo {
     private const val TAG = "PostClock"
@@ -53,7 +56,24 @@ object ClockRepo {
         if (::app.isInitialized) return
         app = context.applicationContext
         runCatching { ClockJson.fromCache(JSONObject(cacheFile.readText())) }.getOrNull()?.let { _snapshot.value = it }
-        if (!ClockSession.signedIn(app)) _status.value = Status.SIGNED_OUT
+        if (!ClockSession.signedIn(app)) {
+            _status.value = Status.SIGNED_OUT
+            if (_snapshot.value == null) _snapshot.value = Snapshot(ClockState(tz = java.util.TimeZone.getDefault().id))
+        }
+    }
+
+    /** True when the clock lives on this phone only (not signed in to Mailflare). */
+    val local: Boolean get() = !offlineDemo && ::app.isInitialized && !ClockSession.signedIn(app)
+
+    /** For the tests: start again with [context]'s app. */
+    @androidx.annotation.VisibleForTesting
+    fun resetForTests(context: Context) {
+        app = context.applicationContext
+        synchronized(edits) { edits.clear() }
+        offlineDemo = false
+        _snapshot.value = null
+        _status.value = if (ClockSession.signedIn(app)) Status.IDLE else Status.SIGNED_OUT
+        if (!ClockSession.signedIn(app)) _snapshot.value = Snapshot(ClockState(tz = java.util.TimeZone.getDefault().id))
     }
 
     /** Puts a clock in place without the Worker (screenshots and tests). */
@@ -70,8 +90,12 @@ object ClockRepo {
         if (mirror && !offlineDemo) ClockMirror.apply(app, snap)
     }
 
+    /** Mailflare ended the session: the clock carries on, on this phone only, until the person signs in again. */
     private fun signedOut() {
         ClockSession.forget(app)
+        ClockSession.chooseLocal(app)
+        ClockSession.setExpired(app, true)
+        synchronized(edits) { edits.clear() }
         _status.value = Status.SIGNED_OUT
         ClockNotify.signInAgain(app)
     }
@@ -79,6 +103,7 @@ object ClockRepo {
     /** Asks the Worker for the clock (sending anything still waiting first). True when it worked. */
     suspend fun refresh(): Boolean {
         if (offlineDemo) return true
+        if (local) { _status.value = Status.SIGNED_OUT; return true }
         val api = api() ?: run { _status.value = Status.SIGNED_OUT; return false }
         return lock.withLock {
             _status.value = Status.SYNCING
@@ -101,10 +126,10 @@ object ClockRepo {
     fun edit(section: Section, change: (ClockState) -> ClockState?) {
         val cur = _snapshot.value ?: Snapshot(ClockState())
         val next = change(cur.state) ?: return
+        if (local || offlineDemo) { adopt(cur.copy(state = next)); return }
         synchronized(edits) { edits += Edit(section, change) }
         adopt(cur.copy(state = next))
         savePending()
-        if (offlineDemo) return
         scope.launch { lock.withLock { api()?.let { runCatching { sendPendingLocked(it) }.onFailure { e -> if (e is SignedOutException) signedOut() else _status.value = Status.OFFLINE } } } }
     }
 
@@ -173,7 +198,7 @@ object ClockRepo {
      */
     fun action(body: JSONObject, optimistic: ((ClockState) -> ClockState)? = null) {
         optimistic?.let { f -> _snapshot.value?.let { adopt(it.copy(state = f(it.state))) } }
-        if (offlineDemo) return
+        if (offlineDemo || local) return
         val list = pendingActions().put(JSONObject(body.toString()).put("_at", System.currentTimeMillis()))
         writeActions(list)
         scope.launch {
@@ -186,7 +211,9 @@ object ClockRepo {
         }
     }
 
-    fun stop(key: String) = action(JSONObject().put("do", "stop").put("id", key)) { s -> s.copy(ringing = s.ringing.filterNot { it.key == key }) }
+    fun stop(key: String) = action(JSONObject().put("do", "stop").put("id", key)) { s ->
+        s.copy(ringing = s.ringing.filterNot { it.key == key }, timer = if (key == "timer") s.timer.copy(state = "idle", endsAt = null, remaining = null) else s.timer)
+    }
     fun snooze(key: String) = action(JSONObject().put("do", "snooze").put("id", key)) { s -> s.copy(ringing = s.ringing.filterNot { it.key == key }) }
 
     private fun savePending() {
@@ -211,7 +238,7 @@ object ClockRepo {
 
     fun hasPending(): Boolean = runCatching { JSONObject(pendingFile.readText()).length() > 0 }.getOrDefault(false) || synchronized(edits) { edits.isNotEmpty() }
 
-    /** Signing out: the session ends, and the clock and the alarms on this phone go. */
+    /** Signing out: the session ends; the clock stays on this phone (and in Mailflare), just no longer synced. */
     fun signOut() {
         val host = ClockSession.host(app)
         val token = ClockSession.token(app)
@@ -220,11 +247,49 @@ object ClockRepo {
             if (token != null) MailflareSignIn.signOut(host, token)
         }
         ClockSession.forget(app)
+        ClockSession.chooseLocal(app)
         synchronized(edits) { edits.clear() }
-        runCatching { pendingFile.delete(); cacheFile.delete() }
-        _snapshot.value = null
+        runCatching { pendingFile.delete() }
         _status.value = Status.SIGNED_OUT
-        ClockMirror.clear(app)
+    }
+
+    /**
+     * Just signed in: Mailflare's clock becomes the phone's, keeping what was made on the phone alone — its alarms and
+     * cities are added, and its Bedtime if Mailflare has none.
+     */
+    suspend fun signedIn(): Boolean {
+        val before = _snapshot.value?.state
+        ClockSession.setExpired(app, false)
+        val api = api() ?: return false
+        return lock.withLock {
+            _status.value = Status.SYNCING
+            try {
+                val cloud = api.get()
+                val merged = before?.let { merge(cloud.state, it) }
+                if (merged != null) {
+                    val sections = JSONObject()
+                    merged.second.forEach { sections.put(it.key, ClockJson.section(merged.first, it)) }
+                    val a = api.put(sections, cloud.state.rev)
+                    adopt(a.snapshot ?: cloud)
+                } else adopt(cloud)
+                _status.value = Status.IDLE
+                true
+            } catch (e: SignedOutException) { signedOut(); false }
+            catch (e: IOException) { _status.value = Status.OFFLINE; false }
+        }
+    }
+
+    /** Mailflare's clock with what was made on the phone alone added; null when there is nothing to add. */
+    internal fun merge(cloud: ClockState, phone: ClockState): Pair<ClockState, List<Section>>? {
+        val parts = mutableListOf<Section>()
+        fun same(a: CAlarm, b: CAlarm) = a.id == b.id || (a.h == b.h && a.m == b.m && a.repeat.sorted() == b.repeat.sorted() && a.label == b.label)
+        val newAlarms = phone.alarms.filter { p -> cloud.alarms.none { same(it, p) } }
+        val newCities = phone.cities.filter { p -> cloud.cities.none { it.tz == p.tz && it.name == p.name } }
+        var s = cloud
+        if (newAlarms.isNotEmpty()) { s = s.copy(alarms = s.alarms + newAlarms); parts += Section.ALARMS }
+        if (newCities.isNotEmpty()) { s = s.copy(cities = s.cities + newCities); parts += Section.CITIES }
+        if (phone.bedtime.setup && !cloud.bedtime.setup) { s = s.copy(bedtime = phone.bedtime.copy(history = cloud.bedtime.history)); parts += Section.BEDTIME }
+        return if (parts.isEmpty()) null else s to parts
     }
 
     /** Ids like the Clock page makes (24 hex digits). */

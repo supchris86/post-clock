@@ -109,8 +109,13 @@ enum class Tab(val key: String, val label: String, val selected: ImageVector, va
 fun ClockApp(tab: MutableState<Tab>) {
     val status by ClockRepo.status.collectAsState()
     var settings by rememberSaveable { mutableStateOf(false) }
-    val signedIn = status != ClockRepo.Status.SIGNED_OUT || ClockRepo.offlineDemo
     val context = LocalContext.current
+    val signedIn = status != ClockRepo.Status.SIGNED_OUT || ClockRepo.offlineDemo
+    // Signing in is optional: the first time, Post Clock offers it, with "on this phone only" beside it.
+    var phoneOnly by rememberSaveable { mutableStateOf(ClockSession.localChosen(context)) }
+    var signingIn by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(signedIn) { if (signedIn) signingIn = false }
+    LaunchedEffect(status) { phoneOnly = ClockSession.localChosen(context) }
 
     LifecycleResumeEffect(signedIn) {
         Fmt.init(context)
@@ -119,12 +124,18 @@ fun ClockApp(tab: MutableState<Tab>) {
     }
 
     val motion = MaterialTheme.motionScheme
-    AnimatedContent(targetState = when { !signedIn -> 0; settings -> 2; else -> 1 }, transitionSpec = {
+    AnimatedContent(targetState = when { !signedIn && (signingIn || !phoneOnly) -> 0; settings -> 2; else -> 1 }, transitionSpec = {
         (fadeIn(motion.defaultEffectsSpec()) + scaleIn(initialScale = 0.96f)) togetherWith fadeOut(motion.fastEffectsSpec())
     }, label = "screen") { screen ->
         when (screen) {
-            0 -> SignInScreen()
-            2 -> { BackHandler { settings = false }; SettingsScreen(onBack = { settings = false }) }
+            0 -> {
+                if (signingIn) BackHandler { signingIn = false }
+                SignInScreen(
+                    onPhoneOnly = { ClockSession.chooseLocal(context); phoneOnly = true; signingIn = false },
+                    onBack = if (signingIn) ({ signingIn = false }) else null,
+                )
+            }
+            2 -> { BackHandler { settings = false }; SettingsScreen(onBack = { settings = false }, onSignIn = { signingIn = true }) }
             else -> HomeScreen(tab, onSettings = { settings = true })
         }
     }
@@ -193,7 +204,7 @@ fun Modifier.nestedScrollFor(b: TopAppBarScrollBehavior) = this.nestedScroll(b.n
 // ---------------------------------------------------------------------------------------------------------------
 
 @Composable
-fun SignInScreen() {
+fun SignInScreen(onPhoneOnly: () -> Unit = {}, onBack: (() -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var email by rememberSaveable { mutableStateOf(ClockSession.email(context) ?: "") }
@@ -211,7 +222,7 @@ fun SignInScreen() {
         ClockNotify.clearSignIn(context)
         ClockWorker.start(context)
         ClockRepo.scope.launch {
-            ClockRepo.refresh()
+            ClockRepo.signedIn()
             runCatching { ClockPush.ensure(context) }
         }
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
@@ -236,7 +247,9 @@ fun SignInScreen() {
         }
     }
 
-    Scaffold { pad ->
+    Scaffold(topBar = {
+        if (onBack != null) TopAppBar(title = {}, navigationIcon = { IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } })
+    }) { pad ->
         Column(
             Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -247,7 +260,7 @@ fun SignInScreen() {
             Text("Post Clock", style = MaterialTheme.typography.displaySmallEmphasized)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Your alarms, Bedtime, world clocks, stopwatch and timer, the same here as on clock.williamsfyi.com and your Pebble.",
+                "Sign in with Mailflare to keep your alarms, Bedtime, world clocks, stopwatch and timer the same here as on clock.williamsfyi.com and your Pebble.",
                 style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(28.dp))
@@ -275,8 +288,13 @@ fun SignInScreen() {
                 else Text(if (challenge == null) "Sign in" else "Continue", style = MaterialTheme.typography.titleMedium)
             }
             Spacer(Modifier.height(16.dp))
+            if (onBack == null) TextButton(onClick = onPhoneOnly, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Text("Use on this phone only", style = MaterialTheme.typography.titleMedium)
+            }
+            Spacer(Modifier.height(8.dp))
             Text(
-                "Post Clock keeps Mailflare's sign-in, not your password. Mailflare ends it after 30 days; then Post Clock asks you to sign in again.",
+                "Signing in is optional: without it, Post Clock is a clock on this phone alone, and you can sign in any time in Settings to sync. " +
+                    "Post Clock keeps Mailflare's sign-in, not your password; Mailflare ends it after 30 days.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(32.dp))
@@ -301,7 +319,7 @@ fun ringProblem(c: Context): String? {
 }
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onSignIn: () -> Unit = {}) {
     val context = LocalContext.current
     var confirm by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf(ringProblem(context)) }
@@ -314,14 +332,22 @@ fun SettingsScreen(onBack: () -> Unit) {
     }) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState())) {
             SectionLabel("Mailflare")
+            if (!ClockSession.signedIn(context)) {
+                val expired = ClockSession.expired(context)
+                SegmentedListItem(onClick = onSignIn, shapes = ListItemDefaults.segmentedShapes(0, 1),
+                    leadingContent = { Icon(Icons.Rounded.Sync, null, tint = if (expired) MaterialTheme.colorScheme.error else LocalContentColor.current) },
+                    supportingContent = { Text(if (expired) "Mailflare ended the sign-in after 30 days. Sign in again to keep syncing." else "Your clock is on this phone only. Sign in to sync it with clock.williamsfyi.com and your Pebble.") },
+                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = ListItemDefaults.SegmentedGap)) { Text(if (expired) "Sign in again" else "Sign in to Mailflare") }
+            } else {
             SegmentedListItem(onClick = {}, shapes = ListItemDefaults.segmentedShapes(0, 2),
                 leadingContent = { Icon(Icons.Rounded.AccountCircle, null) },
                 supportingContent = { Text("Signed in on ${ClockSession.host(context)}") },
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = ListItemDefaults.SegmentedGap)) { Text(ClockSession.email(context) ?: "Signed in") }
             SegmentedListItem(onClick = { confirm = true }, shapes = ListItemDefaults.segmentedShapes(1, 2),
                 leadingContent = { Icon(Icons.AutoMirrored.Rounded.Logout, null) },
-                supportingContent = { Text("Your clock stays in Mailflare; alarms leave this phone") },
+                supportingContent = { Text("Your clock stays on this phone, no longer synced") },
                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = ListItemDefaults.SegmentedGap)) { Text("Sign out") }
+            }
 
             SectionLabel("Ringing")
             val ring = listOf(
@@ -337,7 +363,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             SectionLabel("About")
             Text(
-                "Post Clock 1.0.0 is built on Clock by BlackyHawky and the Android Open Source Project's DeskClock, and is free software under the GNU General Public License v3.0. " +
+                "Post Clock 1.0.1 is built on Clock by BlackyHawky and the Android Open Source Project's DeskClock, and is free software under the GNU General Public License v3.0. " +
                     "It syncs with your own Mailflare and sends nothing anywhere else.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 28.dp),
             )
@@ -348,7 +374,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         onDismissRequest = { confirm = false },
         icon = { Icon(Icons.AutoMirrored.Rounded.Logout, null) },
         title = { Text("Sign out?") },
-        text = { Text("Your alarms, Bedtime and world clocks stay in Mailflare. On this phone they stop ringing until you sign in again.") },
+        text = { Text("Your alarms, Bedtime and world clocks stay on this phone and keep ringing, and stay in Mailflare too. They just stop syncing until you sign in again.") },
         confirmButton = { TextButton(onClick = { confirm = false; ClockRepo.signOut(); onBack() }) { Text("Sign out") } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
     )

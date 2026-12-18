@@ -89,7 +89,8 @@ object ClockMirror {
     /** Brings Clock's alarms and timer in line with [snap] (in the background). */
     fun apply(c: Context, snap: Snapshot) {
         val app = c.applicationContext
-        io.execute { runCatching { asRemote { applyAlarms(app, snap) } }.onFailure { Log.e(TAG, "alarms", it) } }
+        // Clock's engine only works from the main thread (its alarms and DataModel check), so the mirror runs there.
+        main.post { runCatching { asRemote { applyAlarms(app, snap) } }.onFailure { Log.e(TAG, "alarms", it) } }
         main.post { runCatching { asRemote { applyTimer(app, snap) } }.onFailure { Log.e(TAG, "timer", it) } }
         io.execute { runCatching { ClockNotify.scheduleReminder(app, snap) } }
     }
@@ -208,6 +209,8 @@ object ClockMirror {
         val s = snap.state
         val map = keyMap(c)
         val ringing = s.ringing.associateBy { it.key }
+        // Remember what Mailflare was seen ringing (and when it started), to tell "stopped elsewhere" from "not yet".
+        for (r in s.ringing) stamp(c, "seen", r.key, JSONObject().put("at", snap.local(r.at)).put("seenAt", snap.fetchedAt))
 
         for (key in map.keys()) {
             if (key == TIMER) continue
@@ -216,13 +219,11 @@ object ClockMirror {
             if (inst.mAlarmState != AlarmInstance.FIRED_STATE) continue
             if (key in ringing) continue
             val firedAt = stamped(c, "fired", key)?.optLong("at") ?: continue
-            // Only a clock fetched after the phone started ringing can say it was stopped elsewhere.
-            if (snap.fetchedAt < firedAt + 2000) continue
-            val cloudFired = when {
-                key == BEDTIME -> (s.bedtime.lastWake ?: 0) >= snap.skew + firedAt - 120_000
-                else -> s.alarms.firstOrNull { "alarm:" + it.id == key }?.let { (it.lastFired ?: 0) >= snap.skew + firedAt - 120_000 } ?: true
-            }
-            if (!cloudFired) continue
+            // Stopped elsewhere means: Mailflare rang this same alarm (within a few minutes of the phone), a later
+            // copy of the clock says it no longer rings, and nothing here stopped it.
+            val seen = stamped(c, "seen", key) ?: continue
+            if (abs(seen.optLong("at") - firedAt) > 5 * 60_000) continue
+            if (snap.fetchedAt <= seen.optLong("seenAt")) continue
             val snoozed = if (key == BEDTIME) s.bedtime.snoozeUntil != null else s.alarms.firstOrNull { "alarm:" + it.id == key }?.snoozeUntil != null
             Log.i(TAG, "$key was ${if (snoozed) "snoozed" else "stopped"} on another device")
             if (snoozed) AlarmStateManager.setSnoozeState(c, prefs, inst, false)
@@ -247,18 +248,38 @@ object ClockMirror {
             val fired = stamped(c, "fired", r.key)?.optLong("at") ?: 0
             if (abs(fired - ringAt) < 5 * 60_000) continue
             if (System.currentTimeMillis() - ringAt > 10 * 60_000) continue
+            // The phone's own copy is due within a minute or so: it rings by itself.
+            val dueHere = AlarmInstance.getInstancesByAlarmId(cr, id).any { abs(it.alarmTime.timeInMillis - ringAt) < 90_000 && it.mAlarmState != AlarmInstance.DISMISSED_STATE }
+            if (dueHere && System.currentTimeMillis() - ringAt < 90_000) continue
             Log.i(TAG, "${r.key} rings in Mailflare: ringing here too")
             val alarm = Alarm.getAlarm(cr, id) ?: continue
-            val inst = active ?: AlarmInstance(Calendar.getInstance(), alarm.id).also {
+            if (active != null) { markFired(c, r.key); ringSoon(c, prefs, active); continue }
+            AlarmInstance(Calendar.getInstance(), alarm.id).also {
                 it.mLabel = alarm.label; it.mVibrate = alarm.vibrate; it.mVibrationPattern = alarm.vibrationPattern
                 it.mRingtone = alarm.alert; it.mSnoozeDuration = alarm.snoozeDuration; it.mAutoSilenceDuration = alarm.autoSilenceDuration
                 it.mCrescendoDuration = alarm.crescendoDuration; it.mAlarmVolume = alarm.alarmVolume; it.mFlash = alarm.flash
                 it.mMissedAlarmRepeatLimit = alarm.missedAlarmRepeatLimit; it.mTimeZone = alarm.timeZone
                 it.addInstance(cr)
+                markFired(c, r.key)
+                ringSoon(c, prefs, it)
             }
-            markFired(c, r.key)
-            AlarmStateManager.setFiredState(c, prefs, inst)
         }
+    }
+
+    /**
+     * Rings [inst] in a second, through AlarmManager as an alarm clock, the way Clock rings any alarm: only an alarm
+     * clock may bring up the alarm screen and its sound from the background.
+     */
+    private fun ringSoon(c: Context, prefs: SharedPreferences, inst: AlarmInstance) {
+        val intent = AlarmStateManager.createStateChangeIntent(c, inst, "post-clock", AlarmInstance.FIRED_STATE, SettingsDAO.getGlobalIntentId(prefs))
+            .addFlags(android.content.Intent.FLAG_RECEIVER_FOREGROUND)
+        val pi = android.app.PendingIntent.getBroadcast(c, ("post-clock" + inst.mId).hashCode(), intent,
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+        val am = c.getSystemService(android.app.AlarmManager::class.java)
+        val at = System.currentTimeMillis() + 1000
+        val show = android.app.PendingIntent.getActivity(c, 0, android.content.Intent(c, com.williamsfyi.clock.ui.ClockActivity::class.java),
+            android.app.PendingIntent.FLAG_IMMUTABLE)
+        am.setAlarmClock(android.app.AlarmManager.AlarmClockInfo(at, show), pi)
     }
 
     /** A wake-up said these keys ring now: anything else ringing here that Mailflare rang is checked at once. */
@@ -320,7 +341,7 @@ object ClockMirror {
     /** Signing out: the synced alarms and the timer leave the phone. */
     fun clear(c: Context) {
         val app = c.applicationContext
-        io.execute {
+        main.post {
             asRemote {
                 val map = keyMap(app)
                 for (key in map.keys()) {
@@ -357,6 +378,19 @@ object ClockHooks {
         if (ClockMirror.isRemote()) return
         val key = ClockMirror.keyFor(c, instance.mAlarmId) ?: return
         ClockRepo.init(c)
+        if (ClockRepo.local && previousState in setOf(AlarmInstance.FIRED_STATE, AlarmInstance.MISSED_STATE, AlarmInstance.SNOOZE_STATE)) {
+            // On this phone only, Post Clock does what Mailflare would: a one-time alarm turns off once it has rung,
+            // and Bedtime's wake-up records the night.
+            if (key == ClockMirror.BEDTIME) ClockRepo.edit(Section.BEDTIME) { s ->
+                val b = s.bedtime
+                val now = System.currentTimeMillis()
+                s.copy(bedtime = b.copy(history = (b.history + CNight(now - b.sleepMinutes * 60_000L, now)).takeLast(60)))
+            } else {
+                val id = key.removePrefix("alarm:")
+                ClockRepo.edit(Section.ALARMS) { s -> if (s.alarms.none { it.id == id && it.repeat.isEmpty() && it.enabled }) null else s.copy(alarms = s.alarms.map { if (it.id == id) it.copy(enabled = false) else it }) }
+            }
+            return
+        }
         when (previousState) {
             AlarmInstance.FIRED_STATE, AlarmInstance.MISSED_STATE -> {
                 ClockMirror.markHandled(c, key, "stop")

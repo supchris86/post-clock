@@ -28,6 +28,14 @@ object ClockSession {
     fun signedInAt(c: Context): Long = prefs(c).getLong("at", 0)
     fun signedIn(c: Context) = token(c) != null
 
+    /** The person chose to use Post Clock on this phone only (no Mailflare), or used it that way before. */
+    fun localChosen(c: Context) = prefs(c).getBoolean("local", false)
+    fun chooseLocal(c: Context) = prefs(c).edit().putBoolean("local", true).apply()
+
+    /** Mailflare ended the sign-in (rather than the person signing out). */
+    fun expired(c: Context) = prefs(c).getBoolean("expired", false)
+    fun setExpired(c: Context, v: Boolean) = prefs(c).edit().putBoolean("expired", v).apply()
+
     fun save(c: Context, host: String, email: String, token: String) {
         prefs(c).edit().putString("host", host).putString("email", email).putString("token", token).putLong("at", System.currentTimeMillis()).apply()
     }

@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
 class ClockWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         ClockRepo.init(applicationContext)
-        if (!ClockSession.signedIn(applicationContext)) return Result.success()
+        if (!ClockSession.signedIn(applicationContext)) return Result.success() // on this phone only: nothing to sync
         runCatching { ClockPush.ensure(applicationContext) }
         val ok = ClockRepo.refresh()
         return if (ok || !ClockRepo.hasPending()) Result.success() else Result.retry()
@@ -49,10 +49,10 @@ class ClockBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val c = context.applicationContext
         ClockRepo.init(c)
+        ClockRepo.snapshot.value?.let { ClockNotify.scheduleReminder(c, it) }
         if (!ClockSession.signedIn(c)) return
         ClockWorker.start(c)
         ClockWorker.soon(c)
-        ClockRepo.snapshot.value?.let { ClockNotify.scheduleReminder(c, it) }
     }
 }
 

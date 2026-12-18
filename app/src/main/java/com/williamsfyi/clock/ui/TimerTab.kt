@@ -96,8 +96,9 @@ private fun TimerSetup(last: Int) {
 @Composable
 private fun TimerRunning(snap: Snapshot) {
     val t = snap.state.timer
-    val ringing = snap.state.ringing.any { it.kind == "timer" }
     val now = rememberNow(smooth = t.state == "running")
+    // Done: Mailflare rings it, or (on this phone only) its time has run out.
+    val ringing = snap.state.ringing.any { it.kind == "timer" } || (t.state == "running" && (t.endsAt ?: Long.MAX_VALUE) <= now + snap.skew)
     val left = if (ringing) 0L else ClockTime.remaining(t, now + snap.skew)
     val total = (t.duration * 1000L).coerceAtLeast(1)
     val fraction by animateFloatAsState((left.toFloat() / total).coerceIn(0f, 1f), label = "left")
