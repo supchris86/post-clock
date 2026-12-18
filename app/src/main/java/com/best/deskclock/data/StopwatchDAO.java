@@ -1,0 +1,134 @@
+/*
+ * Copyright (C) 2015 The Android Open Source Project
+ * modified
+ * SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
+ */
+
+package com.best.deskclock.data;
+
+import static com.best.deskclock.data.Stopwatch.State.RESET;
+import static com.best.deskclock.settings.PreferencesKeys.SW_ACCUMULATED_TIME;
+import static com.best.deskclock.settings.PreferencesKeys.SW_LAP_ACCUMULATED_TIME;
+import static com.best.deskclock.settings.PreferencesKeys.SW_LAP_COUNT;
+import static com.best.deskclock.settings.PreferencesKeys.SW_LAST_START_TIME;
+import static com.best.deskclock.settings.PreferencesKeys.SW_LAST_WALL_CLOCK_TIME;
+import static com.best.deskclock.settings.PreferencesKeys.SW_STATE;
+
+import android.content.SharedPreferences;
+
+import androidx.annotation.NonNull;
+
+import com.best.deskclock.data.Stopwatch.State;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * This class encapsulates the transfer of data between {@link Stopwatch} and {@link Lap} domain
+ * objects and their permanent storage in {@link SharedPreferences}.
+ */
+final class StopwatchDAO {
+
+    private StopwatchDAO() {
+    }
+
+    /**
+     * @return the stopwatch from permanent storage or a reset stopwatch if none exists
+     */
+    static Stopwatch getStopwatch(@NonNull SharedPreferences prefs) {
+        final int stateIndex = prefs.getInt(SW_STATE, RESET.ordinal());
+        final State state = State.values()[stateIndex];
+        final long lastStartTime = prefs.getLong(SW_LAST_START_TIME, Stopwatch.UNUSED);
+        final long lastWallClockTime = prefs.getLong(SW_LAST_WALL_CLOCK_TIME, Stopwatch.UNUSED);
+        final long accumulatedTime = prefs.getLong(SW_ACCUMULATED_TIME, 0);
+        Stopwatch s = new Stopwatch(state, lastStartTime, lastWallClockTime, accumulatedTime);
+
+        // If the stopwatch reports an illegal (negative) amount of time, remove the bad data.
+        if (s.getTotalTime() < 0) {
+            s = s.reset();
+            setStopwatch(prefs, s);
+        }
+        return s;
+    }
+
+    /**
+     * @param stopwatch the last state of the stopwatch
+     */
+    static void setStopwatch(@NonNull SharedPreferences prefs, @NonNull Stopwatch stopwatch) {
+        final SharedPreferences.Editor editor = prefs.edit();
+
+        if (stopwatch.isReset()) {
+            editor.remove(SW_STATE)
+                .remove(SW_LAST_START_TIME)
+                .remove(SW_LAST_WALL_CLOCK_TIME)
+                .remove(SW_ACCUMULATED_TIME);
+        } else {
+            editor.putInt(SW_STATE, stopwatch.getState().ordinal())
+                .putLong(SW_LAST_START_TIME, stopwatch.getLastStartTime())
+                .putLong(SW_LAST_WALL_CLOCK_TIME, stopwatch.getLastWallClockTime())
+                .putLong(SW_ACCUMULATED_TIME, stopwatch.getAccumulatedTime());
+        }
+
+        editor.apply();
+    }
+
+    /**
+     * @return a list of recorded laps for the stopwatch
+     */
+    @NonNull
+    static List<Lap> getLaps(@NonNull SharedPreferences prefs) {
+        // Prepare the container to be filled with laps.
+        final int lapCount = prefs.getInt(SW_LAP_COUNT, 0);
+        final List<Lap> laps = new ArrayList<>(lapCount);
+
+        long prevAccumulatedTime = 0;
+
+        // Lap numbers are 1-based, and so they are corresponding shared preference keys.
+        for (int lapNumber = 1; lapNumber <= lapCount; lapNumber++) {
+            // Look up the accumulated time for the lap.
+            final String lapAccumulatedTimeKey = SW_LAP_ACCUMULATED_TIME + lapNumber;
+            final long accumulatedTime = prefs.getLong(lapAccumulatedTimeKey, 0);
+
+            // Lap time is the delta between accumulated time of this lap and prior lap.
+            final long lapTime = accumulatedTime - prevAccumulatedTime;
+
+            // Create the lap instance from the data.
+            laps.add(new Lap(lapNumber, lapTime, accumulatedTime));
+
+            // Update the accumulated time of the previous lap.
+            prevAccumulatedTime = accumulatedTime;
+        }
+
+        // Laps are stored in the order they were recorded; display order is the reverse.
+        Collections.reverse(laps);
+
+        return laps;
+    }
+
+    /**
+     * @param newLapCount     the number of laps including the new lap
+     * @param accumulatedTime the amount of time accumulate by the stopwatch at the end of the lap
+     */
+    static void addLap(@NonNull SharedPreferences prefs, int newLapCount, long accumulatedTime) {
+        prefs.edit()
+            .putInt(SW_LAP_COUNT, newLapCount)
+            .putLong(SW_LAP_ACCUMULATED_TIME + newLapCount, accumulatedTime)
+            .apply();
+    }
+
+    /**
+     * Remove the recorded laps for the stopwatch
+     */
+    static void clearLaps(@NonNull SharedPreferences prefs) {
+        final SharedPreferences.Editor editor = prefs.edit();
+
+        final int lapCount = prefs.getInt(SW_LAP_COUNT, 0);
+        for (int lapNumber = 1; lapNumber <= lapCount; lapNumber++) {
+            editor.remove(SW_LAP_ACCUMULATED_TIME + lapNumber);
+        }
+        editor.remove(SW_LAP_COUNT);
+
+        editor.apply();
+    }
+}

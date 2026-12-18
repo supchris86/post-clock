@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Post Clock's Compose screens draw everything themselves (edge to edge). -->
+    <style name="Theme.PostClock" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/post_clock_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <!-- Clock's old main screen, which only hands over to Post Clock's: nothing shows. -->
+    <style name="Theme.PostClock.Forward" parent="Theme.DeskClock">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>

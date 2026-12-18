@@ -1,0 +1,17 @@
+// Top-level build file where you can add configuration options common to all sub-projects/modules.
+
+buildscript {
+    repositories {
+        mavenCentral()
+        google()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:9.5.3'
+        // Post Clock: Jetpack Compose (Kotlin is built into AGP 9).
+        classpath 'org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.5.0'
+    }
+}
+
+tasks.register('clean', Delete) {
+    delete rootProject.layout.buildDirectory
+}

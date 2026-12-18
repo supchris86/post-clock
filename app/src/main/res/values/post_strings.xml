@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Post Clock -->
+    <string name="timer_title_post">Timer</string>
+    <string name="post_tab_bedtime">Bedtime</string>
+    <string name="post_bedtime_reminders">Bedtime reminders</string>
+    <string name="post_account_channel">Mailflare sign-in</string>
+    <string name="post_signed_out_title">Sign in to Post Clock again</string>
+    <string name="post_signed_out_text">Mailflare ended Post Clock\'s sign-in (it lasts 30 days). Your alarms still ring on this phone; sign in to keep them in sync.</string>
+    <string name="post_bedtime_reminder_in">Go to bed in %1$d minutes to get %2$s hours of sleep.</string>
+    <string name="post_bedtime_reminder_now">It\'s time to go to bed to get %1$s hours of sleep.</string>
+</resources>

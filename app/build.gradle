@@ -1,0 +1,194 @@
+plugins {
+    id 'com.android.application'
+}
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
+
+// Firebase (Post's project, with an Android app for com.post.clock): google-services.json in the project root, or the
+// file POST_FIREBASE_CONFIG names. Without it Post Clock builds with Firebase off and checks the clock every 15 minutes
+// (and whenever it is open).
+def firebase = null
+def firebaseFile = System.getenv("POST_FIREBASE_CONFIG") ? file(System.getenv("POST_FIREBASE_CONFIG")) : rootProject.file("google-services.json")
+if (firebaseFile.exists()) {
+    def root = new groovy.json.JsonSlurper().parse(firebaseFile)
+    def client = root.client.find { it.client_info.android_client_info.package_name == "com.post.clock" }
+    if (client != null) {
+        firebase = [appId: client.client_info.mobilesdk_app_id, apiKey: client.api_key[0].current_key,
+                    projectId: root.project_info.project_id, senderId: root.project_info.project_number]
+    }
+}
+
+android {
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "com.post.clock"
+        minSdk = 26 // Android 8, like Post Calendar and Post Contacts
+        targetSdk = 37
+        // Post Clock 1.0.0, built on BlackyHawky's Clock 2.42.
+        versionCode = 1
+        versionName = '1.0.0'
+        buildConfigField "boolean", "FIREBASE", (firebase != null).toString()
+        if (firebase != null) {
+            resValue "string", "google_app_id", firebase.appId
+            resValue "string", "google_api_key", firebase.apiKey
+            resValue "string", "gcm_defaultSenderId", firebase.senderId
+            resValue "string", "project_id", firebase.projectId
+        }
+        testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
+        ndk {
+            abiFilters = ['armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64']
+        }
+    }
+
+    def keystorePropertiesFile = rootProject.file("keystore.properties")
+    def keystoreProperties = new Properties()
+    if (keystorePropertiesFile.exists()) {
+        keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePropertiesFile.exists()) {
+                storeFile = file("$rootDir/keystore.jks")
+                storePassword = keystoreProperties["storePassword"]
+                keyAlias = keystoreProperties["keyAlias"]
+                keyPassword = keystoreProperties["keyPassword"]
+            } else {
+                println "Keystore properties file not found. No signing configuration will be applied."
+            }
+        }
+    }
+
+
+    buildTypes {
+        release {
+            minifyEnabled = true
+            shrinkResources = true
+            debuggable = false
+            manifestPlaceholders = [appName: "@string/app_label"]
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.findByName("release")
+            } else {
+                signingConfig = null
+            }
+            buildConfigField "boolean", "IS_DEBUG_BUILD", "false"
+            buildConfigField "boolean", "IS_NIGHTLY_BUILD", "false"
+            buildConfigField "String", "COMMIT_NUMBER", "\"\""
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+
+        debug {
+            manifestPlaceholders = [appName: "@string/app_label_debug"]
+            versionNameSuffix = "-debug"
+            applicationIdSuffix = ".debug"
+            buildConfigField "boolean", "IS_DEBUG_BUILD", "true"
+            buildConfigField "boolean", "IS_NIGHTLY_BUILD", "false"
+            buildConfigField "String", "COMMIT_NUMBER", "\"\""
+        }
+
+    }
+
+    androidComponents {
+        onVariants(selector().all()) { variant ->
+            def versionName = android.defaultConfig.versionName
+            def buildTypeConfig = android.buildTypes.findByName(variant.buildType)
+            def versionNameSuffix = buildTypeConfig != null ? buildTypeConfig.versionNameSuffix : null
+            def outputFileName
+
+            def suffix = versionNameSuffix ?: (keystorePropertiesFile.exists() ? "-release" : "-unsigned")
+            outputFileName = "PostClock_${versionName}${suffix}.apk"
+
+            variant.outputs.forEach { output ->
+                output.outputFileName.set(outputFileName)
+            }
+        }
+    }
+
+    lintOptions {
+        abortOnError = false
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+        coreLibraryDesugaringEnabled = true
+    }
+
+    testOptions {
+        unitTests.includeAndroidResources = true
+    }
+
+    buildFeatures {
+        buildConfig = true
+        viewBinding = true
+        compose = true
+        resValues = true
+    }
+
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    ndkVersion = '30.0.16248370'
+
+    namespace = 'com.best.deskclock'
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.19.1'
+    implementation 'androidx.documentfile:documentfile:1.1.0'
+    implementation 'androidx.media3:media3-exoplayer:1.11.1'
+    implementation 'androidx.media3:media3-common:1.11.1'
+    implementation 'androidx.preference:preference:1.2.1'
+    implementation 'androidx.recyclerview:recyclerview:1.4.0'
+    implementation 'com.google.android.material:material:1.14.0'
+    implementation 'com.github.martin-stone:hsv-alpha-color-picker-android:3.1.0'
+
+    // Post Clock: Compose screens (Material 3 Expressive), Mailflare sync and Firebase wake-ups.
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
+    implementation platform('androidx.compose:compose-bom:2026.12.00')
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.material3:material3:1.5.0'
+    implementation 'androidx.compose.material:material-icons-extended'
+    implementation 'androidx.activity:activity-compose:1.13.0'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.11.1'
+    implementation 'androidx.graphics:graphics-shapes:1.0.1'
+    implementation 'androidx.work:work-runtime:2.12.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'com.google.firebase:firebase-messaging:26.0.3'
+    implementation 'com.google.crypto.tink:apps-webpush:1.12.1'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.18.1'
+    testImplementation 'androidx.test:core:1.7.0'
+    testImplementation 'androidx.compose.ui:ui-test-junit4'
+    testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
+    testImplementation 'io.github.takahirom.roborazzi:roborazzi:1.81.0'
+    testImplementation 'io.github.takahirom.roborazzi:roborazzi-compose:1.81.0'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest'
+}
+
+kotlin {
+    jvmToolchain(21)
+}
+
+// Robolectric's Android runtime, fetched by Gradle and used offline by the tests (as in Post Contacts).
+configurations { robolectricRuntime }
+dependencies {
+    robolectricRuntime 'org.robolectric:android-all-instrumented:17-robolectric-16653203-i7'
+}
+def robolectricJars = layout.buildDirectory.dir("robolectric-jars")
+def copyRobolectricJars = tasks.register('copyRobolectricJars', Copy) {
+    from configurations.robolectricRuntime
+    into robolectricJars
+}
+tasks.withType(Test).configureEach {
+    dependsOn copyRobolectricJars
+    systemProperty 'robolectric.offline', 'true'
+    systemProperty 'roborazzi.test.record', 'true'
+    systemProperty 'robolectric.dependency.dir', robolectricJars.get().asFile.absolutePath
+    maxHeapSize = '2g'
+    testLogging { exceptionFormat = 'full' }
+}
