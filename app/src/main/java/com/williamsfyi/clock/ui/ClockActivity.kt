@@ -118,8 +118,9 @@ fun ClockApp(tab: MutableState<Tab>) {
         onPauseOrDispose { }
     }
 
+    val motion = MaterialTheme.motionScheme
     AnimatedContent(targetState = when { !signedIn -> 0; settings -> 2; else -> 1 }, transitionSpec = {
-        (fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) + scaleIn(initialScale = 0.96f)) togetherWith fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+        (fadeIn(motion.defaultEffectsSpec()) + scaleIn(initialScale = 0.96f)) togetherWith fadeOut(motion.fastEffectsSpec())
     }, label = "screen") { screen ->
         when (screen) {
             0 -> SignInScreen()
@@ -166,10 +167,11 @@ fun HomeScreen(tab: MutableState<Tab>, onSettings: () -> Unit) {
             if (snap == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(64.dp)) }
             } else {
+                val motion = MaterialTheme.motionScheme
                 AnimatedContent(targetState = tab.value, transitionSpec = {
                     val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                    (slideInHorizontally(MaterialTheme.motionScheme.defaultSpatialSpec()) { w -> dir * w / 6 } + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec())) togetherWith
-                        fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+                    (slideInHorizontally(motion.defaultSpatialSpec()) { w -> dir * w / 6 } + fadeIn(motion.defaultEffectsSpec())) togetherWith
+                        fadeOut(motion.fastEffectsSpec())
                 }, label = "tab") { t ->
                     when (t) {
                         Tab.WORLD -> WorldTab(snap)
