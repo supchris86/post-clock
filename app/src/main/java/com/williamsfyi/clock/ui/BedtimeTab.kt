@@ -205,7 +205,7 @@ fun SleepDial(bed: HM, wake: HM, enabled: Boolean, onChange: (HM, HM) -> Unit, o
                         strokeWidth = (if (h % 6 == 0) 2.5f else 1.5f).dp.toPx(), cap = StrokeCap.Round)
                 }
             }
-            val labels = listOf(0 to (if (Fmt.is24) "0" else "12AM"), 6 to "6", 12 to (if (Fmt.is24) "12" else "12PM"), 18 to (if (Fmt.is24) "18" else "6"))
+            val labels = listOf(0 to (if (Fmt.is24) "0" else "12AM"), 6 to (if (Fmt.is24) "6" else "6AM"), 12 to (if (Fmt.is24) "12" else "12PM"), 18 to (if (Fmt.is24) "18" else "6PM"))
             for ((h, t) in labels) {
                 val a = Math.toRadians(h * 15.0 - 90)
                 val rr = r - sw / 2 - 32.dp.toPx()

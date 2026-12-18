@@ -51,6 +51,9 @@ class StoreScreenshotsTest {
     }
 
     private fun shoot(name: String, dark: Boolean = false, tab: Tab? = null) {
+        // On a real phone Post Clock asks for notifications at sign-in.
+        org.robolectric.Shadows.shadowOf(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>())
+            .grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         ClockRepo.setForDemo(sample())
         compose.mainClock.autoAdvance = false
         compose.setContent {
