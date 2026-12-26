@@ -10,6 +10,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -42,7 +45,21 @@ jobs:
       - name: Remove the Firebase config
         if: always()
         run: rm -f google-services.json
+      - name: Attach the build to a draft release (no artifact storage needed)
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(grep -oE "versionName *=? *'[^']+'" app/build.gradle | head -1 | grep -oE "'[^']+'" | tr -d "'")
+          T="build-v$V"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/*.apk dist/app-release-unsigned.apk
+          cp app/build/outputs/bundle/release/*.aab dist/app-release.aab
+          cp app/build/outputs/apk/debug/*.apk dist/app-debug.apk
+          gh release view "$T" >/dev/null 2>&1 || gh release create "$T" --draft --title "Build $V" --notes "Unsigned CI build of $V (signed outside CI)." --target "$GITHUB_SHA"
+          gh release upload "$T" dist/* --clobber
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         if: always()
         with:
           name: post-clock
