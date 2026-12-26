@@ -61,6 +61,9 @@ class ShortcutController {
     }
 
     void updateShortcuts() {
+        // Post Clock publishes its long-press shortcuts statically on its own launcher screen (res/xml/shortcuts.xml).
+        try { mShortcutManager.removeAllDynamicShortcuts(); } catch (RuntimeException e) { LogUtils.wtf(e); }
+        if (mShortcutManager != null) return;
         Context localizedContext = Utils.getLocalizedContext(mContext, SettingsDAO.getLanguageCode(mPrefs));
 
         if (!DeviceUtils.isUserUnlocked(localizedContext)) {

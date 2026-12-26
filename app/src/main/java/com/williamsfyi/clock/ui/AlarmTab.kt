@@ -36,6 +36,8 @@ fun AlarmTab(snap: Snapshot) {
     val now = rememberNow()
     var editing by remember { mutableStateOf<CAlarm?>(null) }
     var creating by remember { mutableStateOf(false) }
+    // The launcher's "Create alarm" opens the new-alarm sheet straight away.
+    LaunchedEffect(ClockActivity.newAlarm.value) { if (ClockActivity.newAlarm.value) { creating = true; ClockActivity.newAlarm.value = false } }
     var problem by remember { mutableStateOf(ringProblem(context)) }
     LifecycleResumeEffect(Unit) { problem = ringProblem(context); onPauseOrDispose { } }
     val s = snap.state

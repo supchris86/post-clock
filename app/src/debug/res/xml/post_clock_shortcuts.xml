@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Press and hold Post Clock's icon, like Google Clock. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="post_new_alarm" android:enabled="true" android:icon="@drawable/shortcut_new_alarm"
+        android:shortcutShortLabel="@string/post_shortcut_new_alarm_short" android:shortcutLongLabel="@string/post_shortcut_new_alarm_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.post.clock.debug" android:targetClass="com.williamsfyi.clock.ui.ClockActivity">
+            <extra android:name="post_clock_action" android:value="new_alarm" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="post_new_timer" android:enabled="true" android:icon="@drawable/shortcut_new_timer"
+        android:shortcutShortLabel="@string/post_shortcut_new_timer_short" android:shortcutLongLabel="@string/post_shortcut_new_timer_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.post.clock.debug" android:targetClass="com.williamsfyi.clock.ui.ClockActivity">
+            <extra android:name="post_clock_action" android:value="new_timer" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="post_stopwatch" android:enabled="true" android:icon="@drawable/shortcut_stopwatch"
+        android:shortcutShortLabel="@string/post_shortcut_stopwatch_short" android:shortcutLongLabel="@string/post_shortcut_stopwatch_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.post.clock.debug" android:targetClass="com.williamsfyi.clock.ui.ClockActivity">
+            <extra android:name="post_clock_action" android:value="stopwatch" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="post_screensaver" android:enabled="true" android:icon="@drawable/shortcut_screensaver"
+        android:shortcutShortLabel="@string/post_shortcut_screensaver_short" android:shortcutLongLabel="@string/post_shortcut_screensaver_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.post.clock.debug" android:targetClass="com.williamsfyi.clock.ui.ClockActivity">
+            <extra android:name="post_clock_action" android:value="screensaver" />
+        </intent>
+    </shortcut>
+</shortcuts>

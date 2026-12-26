@@ -40,6 +40,9 @@ import kotlin.math.sin
 /** Digits that don't jiggle as they change. */
 val Tabular = TextStyle(fontFeatureSettings = "tnum")
 
+/** The launcher shortcut's Start stopwatch: starts it if it isn't running. */
+fun startStopwatch() = saveStopwatch { sw, t -> if (sw.running) null else sw.copy(running = true, startedAt = t) }
+
 private fun saveStopwatch(change: (CStopwatch, Long) -> CStopwatch?) = ClockRepo.edit(Section.STOPWATCH) { s ->
     val now = System.currentTimeMillis() + (ClockRepo.snapshot.value?.skew ?: 0)
     change(s.stopwatch, now)?.let { s.copy(stopwatch = it) }

@@ -1713,4 +1713,12 @@
     <string name="toast_message_backup_error">Backup failed</string>
     <!-- Toast message when restore fails -->
     <string name="toast_message_restore_error">Restore failed</string>
+    <string name="post_shortcut_new_alarm_short">Create alarm</string>
+    <string name="post_shortcut_new_alarm_long">Create alarm</string>
+    <string name="post_shortcut_new_timer_short">Create timer</string>
+    <string name="post_shortcut_new_timer_long">Create timer</string>
+    <string name="post_shortcut_stopwatch_short">Start stopwatch</string>
+    <string name="post_shortcut_stopwatch_long">Start stopwatch</string>
+    <string name="post_shortcut_screensaver_short">Screen saver</string>
+    <string name="post_shortcut_screensaver_long">Start screen saver</string>
 </resources>

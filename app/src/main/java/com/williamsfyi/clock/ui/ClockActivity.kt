@@ -81,12 +81,23 @@ class ClockActivity : ComponentActivity() {
     }
 
     private fun pick(intent: Intent?) {
+        // Press and hold on the launcher icon, like Google Clock: Create alarm, Create timer, Start stopwatch, Start screen saver.
+        when (intent?.getStringExtra(EXTRA_ACTION)) {
+            "new_alarm" -> { tab.value = Tab.ALARM; newAlarm.value = true }
+            "new_timer" -> tab.value = Tab.TIMER
+            "stopwatch" -> { tab.value = Tab.STOPWATCH; startStopwatch() }
+            "screensaver" -> runCatching { startActivity(Intent(this, com.best.deskclock.screensaver.ScreensaverActivity::class.java)) }
+        }
+        intent?.removeExtra(EXTRA_ACTION)
         val t = intent?.getStringExtra(EXTRA_TAB) ?: return
         tab.value = Tab.entries.firstOrNull { it.key == t } ?: tab.value
     }
 
     companion object {
         const val EXTRA_TAB = "post_clock_tab"
+        const val EXTRA_ACTION = "post_clock_action"
+        /** Set by the "Create alarm" shortcut; the Alarms tab opens its new-alarm sheet and clears it. */
+        val newAlarm = mutableStateOf(false)
 
         /** Clock's own screens open Post Clock's at the matching tab (Clock's tab names: ALARMS, CLOCKS, TIMERS, STOPWATCH). */
         @JvmStatic
