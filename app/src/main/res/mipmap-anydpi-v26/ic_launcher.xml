@@ -1,11 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-     SPDX-FileCopyrightText: 2022 The LineageOS Project
-     SPDX-License-Identifier: Apache-2.0
--->
-
+<!-- Post Clock: Post's unified app icon, the same as the web app's apps menu and Post for Windows. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@drawable/ic_launcher_background" />
-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
-    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
+    <background android:drawable="@drawable/post_flat_clock_background"/>
+    <foreground android:drawable="@drawable/post_flat_clock_foreground"/>
+    <monochrome android:drawable="@drawable/post_flat_clock_monochrome"/>
 </adaptive-icon>
