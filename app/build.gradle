@@ -27,8 +27,8 @@ android {
         minSdk = 26 // Android 8, like Post Calendar and Post Contacts
         targetSdk = 37
         // Post Clock 1.0.2, built on BlackyHawky's Clock 2.42.
-        versionCode = 5
-        versionName = '1.0.4'
+        versionCode = 6
+        versionName = '1.0.5'
         buildConfigField "boolean", "FIREBASE", (firebase != null).toString()
         if (firebase != null) {
             resValue "string", "google_app_id", firebase.appId
