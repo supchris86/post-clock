@@ -113,7 +113,7 @@ enum class Tab(val key: String, val label: String, val selected: ImageVector, va
     ALARM("alarm", "Alarms", Icons.Filled.Alarm, Icons.Outlined.Alarm),
     BEDTIME("bedtime", "Bedtime", Icons.Filled.Bedtime, Icons.Outlined.Bedtime),
     STOPWATCH("stopwatch", "Stopwatch", Icons.Filled.Timer, Icons.Outlined.Timer),
-    TIMER("timer", "Timer", Icons.Filled.HourglassBottom, Icons.Outlined.HourglassEmpty),
+    TIMER("timer", "Timers", Icons.Filled.HourglassBottom, Icons.Outlined.HourglassEmpty),
 }
 
 @Composable
