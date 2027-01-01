@@ -2,6 +2,8 @@
 
 package com.williamsfyi.clock.ui
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
@@ -93,6 +95,16 @@ private fun TimerSetup(last: Int) {
     }
 }
 
+/** "5m Timer", "1h 30m Timer", "45s Timer". */
+private fun timerName(seconds: Int): String {
+    val h = seconds / 3600; val m = (seconds % 3600) / 60; val sec = seconds % 60
+    return listOfNotNull(h.takeIf { it > 0 }?.let { "${it}h" }, m.takeIf { it > 0 }?.let { "${it}m" }, sec.takeIf { it > 0 }?.let { "${it}s" }).joinToString(" ").ifEmpty { "0s" } + " Timer"
+}
+
+/**
+ * The running timer as a card, like Google's Clock: its name and ✕ (cancel), a ring with the time left and a pause
+ * (or play) button inside it, then +1:00 and restart. Mailflare keeps one timer, so there's one card.
+ */
 @Composable
 private fun TimerRunning(snap: Snapshot) {
     val t = snap.state.timer
@@ -102,61 +114,81 @@ private fun TimerRunning(snap: Snapshot) {
     val left = if (ringing) 0L else ClockTime.remaining(t, now + snap.skew)
     val total = (t.duration * 1000L).coerceAtLeast(1)
     val fraction by animateFloatAsState((left.toFloat() / total).coerceIn(0f, 1f), label = "left")
-    val track = MaterialTheme.colorScheme.surfaceContainerHighest
-    val ring = if (ringing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.weight(0.3f))
-        Box(Modifier.fillMaxWidth(0.86f).aspectRatio(1f), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val w = 18.dp.toPx()
-                drawArc(track, 0f, 360f, false, topLeft = androidx.compose.ui.geometry.Offset(w / 2, w / 2), size = androidx.compose.ui.geometry.Size(size.width - w, size.height - w), style = Stroke(w))
-                drawArc(ring, -90f, 360f * fraction, false, topLeft = androidx.compose.ui.geometry.Offset(w / 2, w / 2), size = androidx.compose.ui.geometry.Size(size.width - w, size.height - w), style = Stroke(w, cap = StrokeCap.Round))
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(if (ringing) "Time's up" else Fmt.clock(left), style = MaterialTheme.typography.displayMedium.merge(Tabular).copy(fontWeight = FontWeight.Light),
-                    textAlign = TextAlign.Center, maxLines = 1)
-                Spacer(Modifier.height(8.dp))
-                if (t.state == "running" && !ringing && t.endsAt != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Notifications, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(4.dp))
-                    Text(Fmt.at(snap.local(t.endsAt)), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else if (t.state == "paused") Text("Paused", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val scheme = MaterialTheme.colorScheme
+    val track = scheme.surfaceContainerHighest
+    val ring = if (ringing) scheme.error else scheme.primary
+    val toggle = {
+        ClockRepo.edit(Section.TIMER) { s ->
+            val x = s.timer; val n = serverNow()
+            when (x.state) {
+                "running" -> s.copy(timer = x.copy(state = "paused", remaining = ((x.endsAt ?: n) - n).coerceAtLeast(0), endsAt = null))
+                "paused" -> s.copy(timer = x.copy(state = "running", endsAt = n + (x.remaining ?: 0), remaining = null))
+                else -> null
             }
         }
-        Spacer(Modifier.weight(0.2f))
-        if (ringing) {
-            Button(onClick = { ClockRepo.stop("timer") }, shapes = ButtonDefaults.shapes(),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-                modifier = Modifier.fillMaxWidth().height(72.dp)) { Icon(Icons.Rounded.Stop, null); Spacer(Modifier.width(8.dp)); Text("Stop", style = MaterialTheme.typography.titleLarge) }
-        } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = {
-                ClockRepo.action(JSONObject().put("do", "timer-cancel")) { s -> s.copy(timer = s.timer.copy(state = "idle", endsAt = null, remaining = null)) }
-            }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(64.dp)) { Text("Cancel") }
-            FilledTonalButton(onClick = {
-                ClockRepo.edit(Section.TIMER) { s ->
-                    val x = s.timer
-                    when (x.state) {
-                        "running" -> s.copy(timer = x.copy(endsAt = (x.endsAt ?: serverNow()) + 60_000, duration = (x.duration + 60).coerceAtMost(86399)))
-                        "paused" -> s.copy(timer = x.copy(remaining = (x.remaining ?: 0) + 60_000, duration = (x.duration + 60).coerceAtMost(86399)))
-                        else -> null
+    }
+    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(170.dp),
+        contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        item(key = "timer") {
+            Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(32.dp), color = scheme.surfaceContainer) {
+                Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(timerName(t.duration), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 6.dp), maxLines = 1)
+                        IconButton(onClick = {
+                            if (ringing) ClockRepo.stop("timer")
+                            ClockRepo.action(JSONObject().put("do", "timer-cancel")) { s -> s.copy(timer = s.timer.copy(state = "idle", endsAt = null, remaining = null)) }
+                        }, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Close, "Delete timer") }
+                    }
+                    Box(Modifier.fillMaxWidth().aspectRatio(1f).padding(4.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                        .then(if (ringing) Modifier else Modifier.clickable(onClickLabel = if (t.state == "running") "Pause" else "Resume") { toggle() }),
+                        contentAlignment = Alignment.Center) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val w = 8.dp.toPx(); val gap = 14f
+                            val o = androidx.compose.ui.geometry.Offset(w / 2, w / 2); val sz = androidx.compose.ui.geometry.Size(size.width - w, size.height - w)
+                            val sweep = 360f * fraction
+                            // what's left in colour from the top, what has run as a faint track after a small gap
+                            if (sweep < 360f - gap * 2) drawArc(track, -90f + sweep + gap, 360f - sweep - gap * 2, false, topLeft = o, size = sz, style = Stroke(w, cap = StrokeCap.Round))
+                            if (sweep > 0f) drawArc(ring, -90f, sweep, false, topLeft = o, size = sz, style = Stroke(w, cap = StrokeCap.Round))
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (ringing) "Time's up" else Fmt.clock(left),
+                                style = (if (ringing) MaterialTheme.typography.titleLarge else MaterialTheme.typography.displaySmall).merge(Tabular).copy(fontWeight = FontWeight.Medium),
+                                color = if (t.state == "paused") scheme.onSurfaceVariant else scheme.onSurface, textAlign = TextAlign.Center, maxLines = 1)
+                            if (!ringing) Icon(if (t.state == "running") Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(40.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (ringing) Button(onClick = { ClockRepo.stop("timer") }, shapes = ButtonDefaults.shapes(),
+                        colors = ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError),
+                        modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Stop", style = MaterialTheme.typography.titleMedium) }
+                    else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilledTonalButton(onClick = {
+                            ClockRepo.edit(Section.TIMER) { s ->
+                                val x = s.timer
+                                when (x.state) {
+                                    "running" -> s.copy(timer = x.copy(endsAt = (x.endsAt ?: serverNow()) + 60_000, duration = (x.duration + 60).coerceAtMost(86399)))
+                                    "paused" -> s.copy(timer = x.copy(remaining = (x.remaining ?: 0) + 60_000, duration = (x.duration + 60).coerceAtMost(86399)))
+                                    else -> null
+                                }
+                            }
+                        }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(52.dp)) { Text("+1:00", style = MaterialTheme.typography.titleMedium) }
+                        FilledTonalIconButton(onClick = {
+                            // restart from the full length, keeping it running or paused as it is
+                            ClockRepo.edit(Section.TIMER) { s ->
+                                val x = s.timer; val n = serverNow(); val full = x.duration * 1000L
+                                when (x.state) {
+                                    "running" -> s.copy(timer = x.copy(endsAt = n + full))
+                                    "paused" -> s.copy(timer = x.copy(remaining = full))
+                                    else -> null
+                                }
+                            }
+                        }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(52.dp)) { Icon(Icons.Rounded.Replay, "Restart") }
                     }
                 }
-            }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f).height(64.dp)) { Text("+1:00") }
-            Button(onClick = {
-                ClockRepo.edit(Section.TIMER) { s ->
-                    val x = s.timer; val n = serverNow()
-                    when (x.state) {
-                        "running" -> s.copy(timer = x.copy(state = "paused", remaining = ((x.endsAt ?: n) - n).coerceAtLeast(0), endsAt = null))
-                        "paused" -> s.copy(timer = x.copy(state = "running", endsAt = n + (x.remaining ?: 0), remaining = null))
-                        else -> null
-                    }
-                }
-            }, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1.3f).height(64.dp)) {
-                Icon(if (t.state == "running") Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null)
-                Spacer(Modifier.width(6.dp))
-                Text(if (t.state == "running") "Pause" else "Resume")
             }
         }
-        Spacer(Modifier.weight(0.15f))
     }
 }

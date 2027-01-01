@@ -55,66 +55,63 @@ fun StopwatchTab(snap: Snapshot) {
     val total = ClockTime.elapsed(w, now + snap.skew)
     val done = w.laps.sum()
     val current = (total - done).coerceAtLeast(0)
-    val pager = rememberPagerState { 2 }
-
-    Column(Modifier.fillMaxSize()) {
-        HorizontalPager(pager, Modifier.fillMaxWidth().weight(1.1f)) { page ->
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (page == 0) {
-                    Text(Fmt.lap(total), style = MaterialTheme.typography.displayLarge.merge(Tabular).copy(fontSize = 60.sp, fontWeight = FontWeight.Light),
-                        textAlign = TextAlign.Center, maxLines = 1)
-                } else {
-                    StopwatchFace(total, current.takeIf { w.laps.isNotEmpty() }, Modifier.fillMaxHeight(0.92f).aspectRatio(1f))
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.Center) {
-            repeat(2) { i -> Box(Modifier.padding(4.dp).size(8.dp).clip(CircleShape).background(if (pager.currentPage == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            val canLap = w.running
-            FilledTonalButton(
-                onClick = {
-                    if (canLap) saveStopwatch { sw, t -> if (!sw.running) null else sw.copy(laps = sw.laps + (ClockTime.elapsed(sw, t) - sw.laps.sum()).coerceAtLeast(0)) }
-                    else saveStopwatch { _, _ -> CStopwatch() }
-                },
-                enabled = canLap || total > 0, shapes = ButtonDefaults.shapes(), modifier = Modifier.size(96.dp), contentPadding = PaddingValues(0.dp),
-            ) { Text(if (canLap || total == 0L) "Lap" else "Reset", style = MaterialTheme.typography.titleMedium) }
-            Button(
-                onClick = {
-                    if (w.running) saveStopwatch { sw, t -> if (!sw.running) null else sw.copy(running = false, startedAt = null, elapsed = ClockTime.elapsed(sw, t)) }
-                    else saveStopwatch { sw, t -> if (sw.running) null else sw.copy(running = true, startedAt = t) }
-                },
-                shapes = ButtonDefaults.shapes(),
-                colors = if (w.running) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError) else ButtonDefaults.buttonColors(),
-                modifier = Modifier.size(96.dp), contentPadding = PaddingValues(0.dp),
-            ) { Text(if (w.running) "Stop" else "Start", style = MaterialTheme.typography.titleMedium) }
-        }
-        Laps(w.laps, current, running = w.running || total > 0, Modifier.weight(1f))
+    val started = w.running || total > 0
+    // Like Google's Clock: the time, large; the laps as a row of cards; then Start/Stop, Reset and Lap, one under another.
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Spacer(Modifier.weight(0.5f))
+        Text(Fmt.lap(total), style = MaterialTheme.typography.displayLarge.merge(Tabular).copy(fontSize = 64.sp, fontWeight = FontWeight.Normal),
+            textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(20.dp))
+        LapStrip(w.laps, current, started)
+        Spacer(Modifier.weight(0.4f))
+        val stopColor = MaterialTheme.colorScheme.errorContainer
+        Button(
+            onClick = {
+                if (w.running) saveStopwatch { sw, t -> if (!sw.running) null else sw.copy(running = false, startedAt = null, elapsed = ClockTime.elapsed(sw, t)) }
+                else saveStopwatch { sw, t -> if (sw.running) null else sw.copy(running = true, startedAt = t) }
+            },
+            shapes = ButtonDefaults.shapes(),
+            colors = if (w.running) ButtonDefaults.buttonColors(containerColor = stopColor, contentColor = MaterialTheme.colorScheme.onErrorContainer) else ButtonDefaults.buttonColors(),
+            modifier = Modifier.fillMaxWidth().height(96.dp),
+        ) { Text(if (w.running) "Stop" else if (total > 0) "Resume" else "Start", style = MaterialTheme.typography.headlineSmall) }
+        Spacer(Modifier.height(10.dp))
+        FilledTonalButton(onClick = { saveStopwatch { _, _ -> CStopwatch() } }, enabled = started, shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.fillMaxWidth().height(64.dp)) { Text("Reset", style = MaterialTheme.typography.titleLarge) }
+        Spacer(Modifier.height(10.dp))
+        FilledTonalButton(
+            onClick = { saveStopwatch { sw, t -> if (!sw.running) null else sw.copy(laps = sw.laps + (ClockTime.elapsed(sw, t) - sw.laps.sum()).coerceAtLeast(0)) } },
+            enabled = w.running, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().height(64.dp),
+        ) { Text("Lap", style = MaterialTheme.typography.titleLarge) }
+        Spacer(Modifier.height(20.dp))
     }
 }
 
+/** The laps as small cards in a row, newest first: its number, the lap's time and the total so far. */
 @Composable
-private fun Laps(laps: List<Long>, current: Long, running: Boolean, modifier: Modifier) {
-    if (!running && laps.isEmpty()) { Spacer(modifier); return }
+private fun LapStrip(laps: List<Long>, current: Long, started: Boolean) {
+    if (!started && laps.isEmpty()) { Spacer(Modifier.height(84.dp)); return }
     val fastest = if (laps.size >= 2) laps.indices.minBy { laps[it] } else -1
     val slowest = if (laps.size >= 2) laps.indices.maxBy { laps[it] } else -1
-    LazyColumn(modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow)) {
-        item(key = "now") { LapRow("Lap ${laps.size + 1}", current, MaterialTheme.colorScheme.onSurface) }
+    val totals = laps.runningReduce { a, b -> a + b }
+    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().height(84.dp)) {
+        item(key = "now") { LapCard(laps.size + 1, current, (totals.lastOrNull() ?: 0) + current, MaterialTheme.colorScheme.onSurface, live = true) }
         items(laps.size, key = { it }) { k ->
             val i = laps.size - 1 - k
             val color = when (i) { fastest -> ClockColors.fastest; slowest -> ClockColors.slowest; else -> MaterialTheme.colorScheme.onSurface }
-            HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            LapRow("Lap ${i + 1}", laps[i], color)
+            LapCard(i + 1, laps[i], totals[i], color, live = false)
         }
     }
 }
 
 @Composable
-private fun LapRow(name: String, ms: Long, color: Color) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp)) {
-        Text(name, color = color, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Text(Fmt.lap(ms), color = color, style = MaterialTheme.typography.bodyLarge.merge(Tabular))
+private fun LapCard(n: Int, lap: Long, total: Long, color: Color, live: Boolean) {
+    Surface(shape = RoundedCornerShape(16.dp), color = if (live) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxHeight()) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text("%02d".format(n), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(Fmt.lap(lap), style = MaterialTheme.typography.titleSmall.merge(Tabular), color = color)
+            Text(Fmt.lap(total), style = MaterialTheme.typography.labelMedium.merge(Tabular), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
