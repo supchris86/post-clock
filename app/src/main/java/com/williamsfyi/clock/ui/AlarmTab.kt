@@ -2,6 +2,10 @@
 
 package com.williamsfyi.clock.ui
 
+import androidx.compose.material.icons.automirrored.rounded.Label
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.material3.MediumFloatingActionButton
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
@@ -37,6 +41,7 @@ fun AlarmTab(snap: Snapshot) {
     val now = rememberNow()
     var editing by remember { mutableStateOf<CAlarm?>(null) }
     var creating by remember { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
     // The launcher's "Create alarm" opens the new-alarm sheet straight away.
     LaunchedEffect(ClockActivity.newAlarm.value) { if (ClockActivity.newAlarm.value) { creating = true; ClockActivity.newAlarm.value = false } }
     var problem by remember { mutableStateOf(ringProblem(context)) }
@@ -67,8 +72,25 @@ fun AlarmTab(snap: Snapshot) {
                 EmptyState(Icons.Rounded.AlarmAdd, "No alarms", "Alarms you set here ring on this phone, on clock.williamsfyi.com and on your Pebble.", shape = MaterialShapes.SoftBurst)
             }
             val alarms = s.alarms.sortedWith(compareBy({ it.h }, { it.m }))
+            // Like Google's Clock: each alarm is a card that opens in place to change it; new ones open by themselves.
+            if (s.bedtime.setup && s.bedtime.enabled) {
+                item(key = "wake-head") { AlarmSection(Icons.Rounded.WbSunny, "Wake up") }
+                item(key = "wake") {
+                    val (hm, ap) = Fmt.hm(s.bedtime.wake.h, s.bedtime.wake.m)
+                    Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        Column(Modifier.padding(20.dp)) {
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text(hm, style = MaterialTheme.typography.displayMedium)
+                                if (ap.isNotEmpty()) Text(" $ap", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+                            }
+                            Text(Fmt.repeat(s.bedtime.days) + " · change it in Bedtime", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                if (alarms.isNotEmpty()) item(key = "other-head") { AlarmSection(null, "Other") }
+            }
             items(alarms.size, key = { alarms[it].id }) { i ->
-                AlarmRow(alarms[i], i, alarms.size, snap, serverNow, Modifier.animateItem()) { editing = alarms[i] }
+                AlarmCard(alarms[i], snap, expanded = open == alarms[i].id, onToggle = { open = if (open == alarms[i].id) null else alarms[i].id }, modifier = Modifier.animateItem())
             }
         }
         MediumFloatingActionButton(onClick = { creating = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)) {
@@ -101,30 +123,104 @@ private fun NextAlarmCard(label: String?, at: Long?, wake: Long?, now: Long) {
 }
 
 @Composable
-private fun AlarmRow(a: CAlarm, i: Int, n: Int, snap: Snapshot, serverNow: Long, modifier: Modifier, onOpen: () -> Unit) {
+private fun AlarmSection(icon: androidx.compose.ui.graphics.vector.ImageVector?, title: String) {
+    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) { Icon(icon, null, Modifier.size(22.dp)); Spacer(Modifier.width(12.dp)) }
+        Text(title, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+private fun editAlarm(id: String, change: (CAlarm) -> CAlarm) =
+    ClockRepo.edit(Section.ALARMS) { s -> s.copy(alarms = s.alarms.map { if (it.id == id) change(it) else it }) }
+
+/**
+ * An alarm as a card, like Google's Clock. Closed: its label, the time, the days and its switch. Open (tap it): the label
+ * to change, the time to tap for the time picker, the days as round buttons, snooze, the sound, and delete.
+ */
+@Composable
+private fun AlarmCard(a: CAlarm, snap: Snapshot, expanded: Boolean, onToggle: () -> Unit, modifier: Modifier) {
     val (hm, ap) = Fmt.hm(a.h, a.m)
     val ringing = snap.state.ringing.any { it.key == "alarm:" + a.id }
-    val sub = buildString {
-        append(a.label.ifBlank { "Alarm" })
-        append(" · ").append(Fmt.repeat(a.repeat).let { if (it == "Never") "Once" else it })
-        if (a.enabled && a.snoozeUntil != null) append(" · snoozed until ").append(Fmt.at(snap.local(a.snoozeUntil)))
-    }
-    SegmentedListItem(
-        onClick = onOpen,
-        shapes = ListItemDefaults.segmentedShapes(i, n),
-        supportingContent = { Text(sub, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        trailingContent = {
-            Switch(checked = a.enabled, onCheckedChange = { on ->
-                ClockRepo.edit(Section.ALARMS) { s -> s.copy(alarms = s.alarms.map { if (it.id == a.id) it.copy(enabled = on, snoozeUntil = null) else it }) }
-            })
-        },
-        leadingContent = if (ringing) { @Composable { Icon(Icons.Rounded.NotificationsActive, "Ringing", tint = MaterialTheme.colorScheme.primary) } } else null,
-        modifier = modifier.padding(horizontal = 16.dp).padding(bottom = ListItemDefaults.SegmentedGap),
-    ) {
-        Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.alpha(if (a.enabled) 1f else 0.55f)) {
-            Text(hm, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Light)
-            if (ap.isNotEmpty()) Text(" $ap", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 6.dp))
+    val scheme = MaterialTheme.colorScheme
+    var editLabel by remember { mutableStateOf(false) }
+    var editTime by remember { mutableStateOf(false) }
+    val days = Fmt.repeat(a.repeat).let { if (it == "Never") "Once" else it } +
+        (if (a.enabled && a.snoozeUntil != null) " · snoozed until " + Fmt.at(snap.local(a.snoozeUntil)) else "")
+    Surface(onClick = onToggle, shape = RoundedCornerShape(28.dp), color = if (expanded) scheme.surfaceContainerHigh else scheme.surfaceContainer,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Column(Modifier.padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (ringing) { Icon(Icons.Rounded.NotificationsActive, "Ringing", Modifier.size(20.dp), tint = scheme.primary); Spacer(Modifier.width(8.dp)) }
+                if (expanded) Row(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { editLabel = true }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.AutoMirrored.Rounded.Label, null, Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
+                    Spacer(Modifier.width(12.dp))
+                    Text(a.label.takeIf { it.isNotBlank() && it != "Alarm" } ?: "Add label", style = MaterialTheme.typography.bodyLarge,
+                        color = if (a.label.isBlank() || a.label == "Alarm") scheme.onSurfaceVariant else scheme.onSurface)
+                } else Text(a.label.ifBlank { "Alarm" }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
+                Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (expanded) "Close" else "Open",
+                    Modifier.size(28.dp).clip(androidx.compose.foundation.shape.CircleShape).background(scheme.surfaceContainerHighest).padding(2.dp))
+            }
+            Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.alpha(if (a.enabled) 1f else 0.55f)
+                .then(if (expanded) Modifier.clip(RoundedCornerShape(16.dp)).clickable { editTime = true } else Modifier)) {
+                Text(hm, style = MaterialTheme.typography.displayMedium.merge(Tabular))
+                if (ap.isNotEmpty()) Text(" $ap", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(days, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Switch(checked = a.enabled, onCheckedChange = { on -> editAlarm(a.id) { it.copy(enabled = on, snoozeUntil = null) } })
+            }
+            androidx.compose.animation.AnimatedVisibility(expanded) {
+                Column {
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        for (d in 0..6) {
+                            val on = d in a.repeat
+                            Box(Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(if (on) scheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                                .border(1.dp, if (on) scheme.primaryContainer else scheme.outline, androidx.compose.foundation.shape.CircleShape)
+                                .clickable { editAlarm(a.id) { x -> x.copy(repeat = if (on) x.repeat - d else (x.repeat + d).sorted(), enabled = true) } },
+                                contentAlignment = Alignment.Center) {
+                                Text(Fmt.dayLetters[d], style = MaterialTheme.typography.titleMedium, color = if (on) scheme.onPrimaryContainer else scheme.onSurface)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    CardRow(Icons.Rounded.Snooze, "Snooze", "9 minutes, everywhere") {
+                        Checkbox(a.snooze, { on -> editAlarm(a.id) { it.copy(snooze = on) } })
+                    }
+                    CardRow(Icons.Rounded.MusicNote, a.sound.ifBlank { "Radar" }, "Alarm sound") {}
+                    CardRow(Icons.Rounded.Delete, "Delete", null, onClick = { ClockRepo.edit(Section.ALARMS) { s -> s.copy(alarms = s.alarms.filterNot { it.id == a.id }) } }) {}
+                }
+            }
         }
+    }
+    if (editLabel) {
+        var text by remember { mutableStateOf(a.label.takeIf { it != "Alarm" }.orEmpty()) }
+        AlertDialog(onDismissRequest = { editLabel = false }, title = { Text("Label") },
+            text = { OutlinedTextField(text, { text = it.take(80) }, placeholder = { Text("Alarm") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { editLabel = false; editAlarm(a.id) { it.copy(label = text.trim().ifEmpty { "Alarm" }) } }) { Text("OK") } },
+            dismissButton = { TextButton(onClick = { editLabel = false }) { Text("Cancel") } })
+    }
+    if (editTime) {
+        val picker = rememberTimePickerState(a.h, a.m, is24Hour = Fmt.is24)
+        AlertDialog(onDismissRequest = { editTime = false },
+            text = { TimePicker(state = picker) },
+            confirmButton = { TextButton(onClick = { editTime = false; editAlarm(a.id) { it.copy(h = picker.hour, m = picker.minute, enabled = true, snoozeUntil = null) } }) { Text("OK") } },
+            dismissButton = { TextButton(onClick = { editTime = false }) { Text("Cancel") } })
+    }
+}
+
+@Composable
+private fun CardRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String?, onClick: (() -> Unit)? = null, end: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        end()
     }
 }
 
@@ -145,7 +241,7 @@ fun AlarmSheet(alarm: CAlarm?, onDismiss: () -> Unit) {
             DayPicker(days, { days = it })
             Text(Fmt.repeat(days), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
             OutlinedTextField(label, { label = it.take(80) }, label = { Text("Label") }, placeholder = { Text("Alarm") }, singleLine = true,
-                leadingIcon = { Icon(Icons.Rounded.Label, null) }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp))
+                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Label, null) }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp))
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Snooze, null)
                 Spacer(Modifier.width(16.dp))
