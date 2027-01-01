@@ -2,6 +2,9 @@
 <resources>
     <!-- Post Clock's Compose screens draw everything themselves (edge to edge). -->
     <style name="Theme.PostClock" parent="Theme.Material3.DayNight.NoActionBar">
+        <!-- Google Sans Flex, Pixel's typeface, for every text in the app -->
+        <item name="android:fontFamily">@font/google_sans_flex</item>
+        <item name="fontFamily">@font/google_sans_flex</item>
         <item name="android:windowBackground">@color/post_clock_background</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

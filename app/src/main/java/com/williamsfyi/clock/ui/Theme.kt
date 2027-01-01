@@ -59,5 +59,5 @@ object ClockColors {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PostClockTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    MaterialExpressiveTheme(colorScheme = if (dark) PostScheme.dark else PostScheme.light, motionScheme = MotionScheme.expressive(), content = content)
+    MaterialExpressiveTheme(colorScheme = if (dark) PostScheme.dark else PostScheme.light, motionScheme = MotionScheme.expressive(), typography = PostTypography, content = content)
 }
