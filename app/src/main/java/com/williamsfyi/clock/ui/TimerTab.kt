@@ -51,7 +51,7 @@ private fun TimerSetup(last: Int) {
         Spacer(Modifier.weight(0.4f))
         Row(verticalAlignment = Alignment.Bottom) {
             listOf(padded.take(2) to "h", padded.substring(2, 4) to "m", padded.takeLast(2) to "s").forEach { (v, u) ->
-                Text(v, style = MaterialTheme.typography.displayLarge.merge(Tabular).copy(fontSize = 64.sp, fontWeight = FontWeight.Light),
+                Text(v, style = MaterialTheme.typography.displayLarge.merge(Tabular).copy(fontSize = 52.sp, fontWeight = FontWeight.Light),
                     color = if (digits.isEmpty()) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface)
                 Text(u, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 2.dp, end = 10.dp, bottom = 12.dp))
             }
@@ -113,7 +113,7 @@ private fun TimerRunning(snap: Snapshot) {
                 drawArc(ring, -90f, 360f * fraction, false, topLeft = androidx.compose.ui.geometry.Offset(w / 2, w / 2), size = androidx.compose.ui.geometry.Size(size.width - w, size.height - w), style = Stroke(w, cap = StrokeCap.Round))
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(if (ringing) "Time's up" else Fmt.clock(left), style = MaterialTheme.typography.displayLarge.merge(Tabular).copy(fontWeight = FontWeight.Light),
+                Text(if (ringing) "Time's up" else Fmt.clock(left), style = MaterialTheme.typography.displayMedium.merge(Tabular).copy(fontWeight = FontWeight.Light),
                     textAlign = TextAlign.Center, maxLines = 1)
                 Spacer(Modifier.height(8.dp))
                 if (t.state == "running" && !ringing && t.endsAt != null) Row(verticalAlignment = Alignment.CenterVertically) {

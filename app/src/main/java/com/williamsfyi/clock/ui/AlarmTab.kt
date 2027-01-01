@@ -2,6 +2,7 @@
 
 package com.williamsfyi.clock.ui
 
+import androidx.compose.material3.MediumFloatingActionButton
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -70,8 +71,8 @@ fun AlarmTab(snap: Snapshot) {
                 AlarmRow(alarms[i], i, alarms.size, snap, serverNow, Modifier.animateItem()) { editing = alarms[i] }
             }
         }
-        LargeFloatingActionButton(onClick = { creating = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)) {
-            Icon(Icons.Rounded.Add, "New alarm", Modifier.size(36.dp))
+        MediumFloatingActionButton(onClick = { creating = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)) {
+            Icon(Icons.Rounded.Add, "New alarm", Modifier.size(28.dp))
         }
     }
     if (creating || editing != null) AlarmSheet(editing, onDismiss = { creating = false; editing = null })
@@ -82,8 +83,8 @@ private fun NextAlarmCard(label: String?, at: Long?, wake: Long?, now: Long) {
     val first = listOfNotNull(at?.let { (label ?: "Alarm") to it }, wake?.let { "Wake Up" to it }).minByOrNull { it.second }
     Row(Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(32.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(24.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(72.dp).clip(MaterialShapes.Cookie12Sided.toShape()).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-            Icon(if (first == null) Icons.Rounded.AlarmOff else Icons.Rounded.Alarm, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(36.dp))
+        Box(Modifier.size(56.dp).clip(MaterialShapes.Cookie12Sided.toShape()).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+            Icon(if (first == null) Icons.Rounded.AlarmOff else Icons.Rounded.Alarm, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(28.dp))
         }
         Spacer(Modifier.width(20.dp))
         Column {
@@ -92,7 +93,7 @@ private fun NextAlarmCard(label: String?, at: Long?, wake: Long?, now: Long) {
                 Text("Sleep in.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
             } else {
                 Text("Next: ${first.first}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(Fmt.at(first.second), style = MaterialTheme.typography.headlineLargeEmphasized, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(Fmt.at(first.second), style = MaterialTheme.typography.headlineSmallEmphasized, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 Text("in " + Fmt.until(first.second - now), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
         }
@@ -121,8 +122,8 @@ private fun AlarmRow(a: CAlarm, i: Int, n: Int, snap: Snapshot, serverNow: Long,
         modifier = modifier.padding(horizontal = 16.dp).padding(bottom = ListItemDefaults.SegmentedGap),
     ) {
         Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.alpha(if (a.enabled) 1f else 0.55f)) {
-            Text(hm, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Light)
-            if (ap.isNotEmpty()) Text(" $ap", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+            Text(hm, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Light)
+            if (ap.isNotEmpty()) Text(" $ap", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 6.dp))
         }
     }
 }

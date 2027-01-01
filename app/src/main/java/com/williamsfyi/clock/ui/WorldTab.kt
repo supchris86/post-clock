@@ -55,7 +55,7 @@ fun WorldTab(snap: Snapshot) {
                     val t = Instant.ofEpochMilli(now).atZone(here)
                     val (hm, ap) = Fmt.hm(t.hour, t.minute)
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Text(hm, style = MaterialTheme.typography.displayLargeEmphasized)
+                        Text(hm, style = MaterialTheme.typography.displayMediumEmphasized)
                         if (ap.isNotEmpty()) Text(" $ap", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 10.dp))
                     }
                     Text(Fmt.day(now, here), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -106,7 +106,7 @@ private fun CityRow(cities: List<CCity>, i: Int, now: Long, here: ZoneId, modifi
             trailingContent = {
                 val (hm, ap) = Fmt.hm(there.hour, there.minute)
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text(hm, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Light)
+                    Text(hm, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Light)
                     if (ap.isNotEmpty()) Text(" $ap", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(bottom = 6.dp))
                 }
             },

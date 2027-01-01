@@ -61,7 +61,7 @@ fun StopwatchTab(snap: Snapshot) {
         HorizontalPager(pager, Modifier.fillMaxWidth().weight(1.1f)) { page ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 if (page == 0) {
-                    Text(Fmt.lap(total), style = MaterialTheme.typography.displayLarge.merge(Tabular).copy(fontSize = 76.sp, fontWeight = FontWeight.Light),
+                    Text(Fmt.lap(total), style = MaterialTheme.typography.displayLarge.merge(Tabular).copy(fontSize = 60.sp, fontWeight = FontWeight.Light),
                         textAlign = TextAlign.Center, maxLines = 1)
                 } else {
                     StopwatchFace(total, current.takeIf { w.laps.isNotEmpty() }, Modifier.fillMaxHeight(0.92f).aspectRatio(1f))
